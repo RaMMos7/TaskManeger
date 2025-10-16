@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerenciador de Tarefas</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 font-sans">
+
+    <div class="container mx-auto max-w-3xl mt-10 p-8 bg-white rounded-lg shadow-lg">
+
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-800">Gerenciador de Tarefas</h1>
+            <p class="text-gray-500">Adicione, visualize, edite e remova suas tarefas.</p>
+        </header>
+
+        <section class="mb-10">
+            <form id="form-tarefa" class="bg-gray-50 p-6 rounded-md border">
+                <h2 class="text-2xl font-semibold mb-4 text-gray-700">Adicionar Nova Tarefa</h2>
+                <div class="mb-4">
+                    <label for="titu" class="block text-sm font-medium text-gray-600 mb-1">Título</label>
+                    <input type="text" id="titu" name="titu" placeholder="Ex: Estudar JavaScript"
+                           class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500" required>
+                </div>
+                <div class="mb-4">
+                    <label for="desc" class="block text-sm font-medium text-gray-600 mb-1">Descrição</label>
+                    <textarea id="desc" name="desc" rows="3" placeholder="Ex: Revisar os conceitos de APIS."
+                              class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"></textarea>
+                </div>
+                <button type="submit"
+                        class="w-full bg-blue-600 text-white font-bold py-2 px-4 rounded-md hover:bg-blue-700 transition-colors">
+                    Salvar Tarefa
+                </button>
+            </form>
+        </section>
+
+        <section>
+            <h2 class="text-2xl font-semibold mb-4 text-gray-700">Minhas Tarefas</h2>
+            <div id="lista-tarefas" class="space-y-4">
+                <p id="loading" class="text-center text-gray-500">A carregar tarefas...</p>
+            </div>
+        </section>
+
+    </div>
+
+    <div id="modal-editar" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden">
+        <div class="bg-white p-8 rounded-lg shadow-xl max-w-lg w-full">
+            <h2 class="text-2xl font-bold mb-6 text-gray-800">Editar Tarefa</h2>
+            <form id="form-editar-tarefa">
+                <input type="hidden" id="editar-id">
+                <div class="mb-4">
+                    <label for="editar-titu" class="block text-sm font-medium text-gray-600 mb-1">Título</label>
+                    <input type="text" id="editar-titu" class="w-full p-2 border border-gray-300 rounded-md" required>
+                </div>
+                <div class="mb-4">
+                    <label for="editar-desc" class="block text-sm font-medium text-gray-600 mb-1">Descrição</label>
+                    <textarea id="editar-desc" rows="3" class="w-full p-2 border border-gray-300 rounded-md"></textarea>
+                </div>
+                <div class="mb-6">
+                    <label for="editar-stat" class="block text-sm font-medium text-gray-600 mb-1">Status</label>
+                    <select id="editar-stat" class="w-full p-2 border border-gray-300 rounded-md">
+                        <option value="pendente">Pendente</option>
+                        <option value="Em andamento">Em Andamento</option>
+                        <option value="Feito">Feito</option>
+                    </select>
+                </div>
+                <div class="flex justify-end gap-4">
+                    <button type="button" id="btn-cancelar-edicao" class="bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-md hover:bg-gray-400">
+                        Cancelar
+                    </button>
+                    <button type="submit" class="bg-blue-600 text-white font-bold py-2 px-4 rounded-md hover:bg-blue-700">
+                        Salvar Alterações
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:3000/v1/task';
+
+        const listaTarefas = document.getElementById('lista-tarefas');
+        const formTarefa = document.getElementById('form-tarefa');
+        const loadingElement = document.getElementById('loading');
+        const inputTitu = document.getElementById('titu');
+        const inputDesc = document.getElementById('desc');
+
+        const modalEditar = document.getElementById('modal-editar');
+        const formEditarTarefa = document.getElementById('form-editar-tarefa');
+        const btnCancelarEdicao = document.getElementById('btn-cancelar-edicao');
+        const inputEditarId = document.getElementById('editar-id');
+        const inputEditarTitu = document.getElementById('editar-titu');
+        const inputEditarDesc = document.getElementById('editar-desc');
+        const selectEditarStat = document.getElementById('editar-stat');
+
+        function getStatusBadge(status) {
+            const statusLower = status.toLowerCase();
+            if (statusLower === 'feito') {
+                return `<span class="bg-green-100 text-green-800 text-xs font-medium px-2.5 py-0.5 rounded-full">Feito</span>`;
+            }
+            if (statusLower === 'em andamento') {
+                return `<span class="bg-yellow-100 text-yellow-800 text-xs font-medium px-2.5 py-0.5 rounded-full">Em Andamento</span>`;
+            }
+            return `<span class="bg-gray-100 text-gray-800 text-xs font-medium px-2.5 py-0.5 rounded-full">Pendente</span>`;
+        }
+
+        async function buscarTarefas() {
+            loadingElement.style.display = 'block';
+            listaTarefas.innerHTML = ''; 
+
+            try {
+                const response = await fetch(API_URL);
+                const tasks = await response.json();
+                loadingElement.style.display = 'none';
+
+                if (tasks.length === 0) {
+                    listaTarefas.innerHTML = '<p class="text-center text-gray-500">Nenhuma tarefa encontrada.</p>';
+                    return;
+                }
+
+                tasks.forEach(task => {
+                    const taskElement = document.createElement('div');
+                    taskElement.className = 'flex items-center justify-between bg-white p-4 rounded-md border shadow-sm';
+                    taskElement.innerHTML = `
+                        <div class="flex-1">
+                            <div class="flex items-center gap-3">
+                                <h3 class="text-lg font-bold text-gray-800">${task.titu}</h3>
+                                ${getStatusBadge(task.stat)}
+                            </div>
+                            <p class="text-gray-600 text-sm mt-1">${task.desc}</p>
+                            <p class="text-gray-400 text-xs mt-2">Última atualização: ${new Date(task.data_update).toLocaleDateString('pt-BR')}</p>
+                        </div>
+                        <div class="flex gap-3">
+                            <button class="btn-editar text-blue-500 hover:text-blue-700 font-semibold" data-id="${task.id}">
+                                Editar
+                            </button>
+                            <button class="btn-excluir text-red-500 hover:text-red-700 font-semibold" data-id="${task.id}">
+                                Excluir
+                            </button>
+                        </div>
+                    `;
+                    listaTarefas.appendChild(taskElement);
+                });
+
+            } catch (error) {
+                loadingElement.style.display = 'none';
+                listaTarefas.innerHTML = '<p class="text-center text-red-500">Erro ao carregar as tarefas. Verifique se a API está no ar.</p>';
+                console.error('Erro ao buscar tarefas:', error);
+            }
+        }
+
+        async function abrirModalEdicao(taskId) {
+            try {
+                const response = await fetch(`${API_URL}/${taskId}`);
+                const task = await response.json();
+                
+                inputEditarId.value = task.id;
+                inputEditarTitu.value = task.titu;
+                inputEditarDesc.value = task.desc;
+                selectEditarStat.value = task.stat;
+
+                modalEditar.classList.remove('hidden');
+
+            } catch (error) {
+                console.error('Erro ao buscar dados da tarefa para edição:', error);
+                alert('Não foi possível carregar os dados da tarefa.');
+            }
+        }
+
+        function fecharModalEdicao() {
+            modalEditar.classList.add('hidden');
+        }
+
+        formTarefa.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const novaTarefa = {
+                titu: inputTitu.value,
+                desc: inputDesc.value
+            };
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(novaTarefa),
+                });
+                if (response.ok) {
+                    formTarefa.reset();
+                    buscarTarefas();
+                } else {
+                    alert('Erro ao criar a tarefa.');
+                }
+            } catch (error) {
+                console.error('Erro ao criar tarefa:', error);
+                alert('Erro de conexão ao criar a tarefa.');
+            }
+        });
+
+        listaTarefas.addEventListener('click', async (event) => {
+            const target = event.target;
+            const taskId = target.getAttribute('data-id');
+
+            if (target.classList.contains('btn-editar')) {
+                abrirModalEdicao(taskId);
+            }
+
+            if (target.classList.contains('btn-excluir')) {
+                if (confirm('Tem certeza que deseja excluir esta tarefa?')) {
+                    try {
+                        const response = await fetch(`${API_URL}/${taskId}`, { method: 'DELETE' });
+                        if (response.ok) {
+                            buscarTarefas();
+                        } else {
+                            alert('Erro ao excluir a tarefa.');
+                        }
+                    } catch (error) {
+                        console.error('Erro ao excluir tarefa:', error);
+                        alert('Erro de conexão ao excluir a tarefa.');
+                    }
+                }
+            }
+        });
+
+        formEditarTarefa.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const taskId = inputEditarId.value;
+            const tarefaAtualizada = {
+                titu: inputEditarTitu.value,
+                desc: inputEditarDesc.value,
+                stat: selectEditarStat.value
+            };
+
+            try {
+                const response = await fetch(`${API_URL}/${taskId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(tarefaAtualizada)
+                });
+
+                if (response.ok) {
+                    fecharModalEdicao();
+                    buscarTarefas();
+                } else {
+                    alert('Erro ao atualizar a tarefa.');
+                }
+            } catch (error) {
+                console.error('Erro ao atualizar tarefa:', error);
+                alert('Erro de conexão ao atualizar a tarefa.');
+            }
+        });
+        
+        btnCancelarEdicao.addEventListener('click', fecharModalEdicao);
+
+        document.addEventListener('DOMContentLoaded', buscarTarefas);
+    </script>
+</body>
+</html>
+
