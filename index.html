@@ -78,181 +78,278 @@
     </div>
 
     <script>
-        const API_URL = 'http://localhost:3000/v1/task';
+    const API_BASE_URL = 'http://localhost:3000/v1/task';
+    const API_LOGIN_PAGE = 'login.html'; // Página de login
 
-        const listaTarefas = document.getElementById('lista-tarefas');
-        const formTarefa = document.getElementById('form-tarefa');
-        const loadingElement = document.getElementById('loading');
-        const inputTitu = document.getElementById('titu');
-        const inputDesc = document.getElementById('desc');
+    const listaTarefas = document.getElementById('lista-tarefas');
+    const formTarefa = document.getElementById('form-tarefa');
+    const loadingElement = document.getElementById('loading');
+    const inputTitu = document.getElementById('titu');
+    const inputDesc = document.getElementById('desc');
 
-        const modalEditar = document.getElementById('modal-editar');
-        const formEditarTarefa = document.getElementById('form-editar-tarefa');
-        const btnCancelarEdicao = document.getElementById('btn-cancelar-edicao');
-        const inputEditarId = document.getElementById('editar-id');
-        const inputEditarTitu = document.getElementById('editar-titu');
-        const inputEditarDesc = document.getElementById('editar-desc');
-        const selectEditarStat = document.getElementById('editar-stat');
+    const modalEditar = document.getElementById('modal-editar');
+    const formEditarTarefa = document.getElementById('form-editar-tarefa');
+    const btnCancelarEdicao = document.getElementById('btn-cancelar-edicao');
+    const inputEditarId = document.getElementById('editar-id');
+    const inputEditarTitu = document.getElementById('editar-titu');
+    const inputEditarDesc = document.getElementById('editar-desc');
+    const selectEditarStat = document.getElementById('editar-stat');
 
-        function getStatusBadge(status) {
-            const statusLower = status.toLowerCase();
-            if (statusLower === 'feito') {
-                return `<span class="bg-green-100 text-green-800 text-xs font-medium px-2.5 py-0.5 rounded-full">Feito</span>`;
-            }
-            if (statusLower === 'em andamento') {
-                return `<span class="bg-yellow-100 text-yellow-800 text-xs font-medium px-2.5 py-0.5 rounded-full">Em Andamento</span>`;
-            }
-            return `<span class="bg-gray-100 text-gray-800 text-xs font-medium px-2.5 py-0.5 rounded-full">Pendente</span>`;
+    // ------------------------------------------------
+    // FUNÇÃO CENTRAL PARA AUTENTICAÇÃO E REQUISIÇÕES
+    // ------------------------------------------------
+
+    function getToken() {
+        const token = localStorage.getItem('authToken');
+        if (!token) {
+            // Se não houver token, força o login
+            alert('Sessão expirada ou não autenticada. Faça o login.');
+            window.location.href = API_LOGIN_PAGE;
+            return null;
         }
+        return token;
+    }
 
-        async function buscarTarefas() {
-            loadingElement.style.display = 'block';
-            listaTarefas.innerHTML = ''; 
+    async function protectedFetch(url, options = {}) {
+        const token = getToken();
+        if (!token) return { ok: false, status: 401, json: async () => ({}) }; // Retorna objeto de erro se não houver token
 
-            try {
-                const response = await fetch(API_URL);
-                const tasks = await response.json();
-                loadingElement.style.display = 'none';
+        const headers = {
+            ...options.headers,
+            'Authorization': `Bearer ${token}` // Adiciona o Token
+        };
 
-                if (tasks.length === 0) {
-                    listaTarefas.innerHTML = '<p class="text-center text-gray-500">Nenhuma tarefa encontrada.</p>';
-                    return;
-                }
+        try {
+            const response = await fetch(url, { ...options, headers });
 
-                tasks.forEach(task => {
-                    const taskElement = document.createElement('div');
-                    taskElement.className = 'flex items-center justify-between bg-white p-4 rounded-md border shadow-sm';
-                    taskElement.innerHTML = `
-                        <div class="flex-1">
-                            <div class="flex items-center gap-3">
-                                <h3 class="text-lg font-bold text-gray-800">${task.titu}</h3>
-                                ${getStatusBadge(task.stat)}
-                            </div>
-                            <p class="text-gray-600 text-sm mt-1">${task.desc}</p>
-                            <p class="text-gray-400 text-xs mt-2">Última atualização: ${new Date(task.data_update).toLocaleDateString('pt-BR')}</p>
-                        </div>
-                        <div class="flex gap-3">
-                            <button class="btn-editar text-blue-500 hover:text-blue-700 font-semibold" data-id="${task.id}">
-                                Editar
-                            </button>
-                            <button class="btn-excluir text-red-500 hover:text-red-700 font-semibold" data-id="${task.id}">
-                                Excluir
-                            </button>
-                        </div>
-                    `;
-                    listaTarefas.appendChild(taskElement);
-                });
-
-            } catch (error) {
-                loadingElement.style.display = 'none';
-                listaTarefas.innerHTML = '<p class="text-center text-red-500">Erro ao carregar as tarefas. Verifique se a API está no ar.</p>';
-                console.error('Erro ao buscar tarefas:', error);
+            if (response.status === 401 || response.status === 403) {
+                // Token inválido/expirado, força novo login
+                localStorage.removeItem('authToken');
+                alert('Sessão inválida ou expirada. Você será redirecionado para o login.');
+                window.location.href = API_LOGIN_PAGE;
+                return response; // Retorna para interromper o fluxo
             }
+            return response;
+        } catch (error) {
+            // Erro de rede (CORS, servidor offline, etc.)
+            console.error("Erro de rede:", error);
+            throw error;
         }
+    }
 
-        async function abrirModalEdicao(taskId) {
-            try {
-                const response = await fetch(`${API_URL}/${taskId}`);
-                const task = await response.json();
-                
-                inputEditarId.value = task.id;
-                inputEditarTitu.value = task.titu;
-                inputEditarDesc.value = task.desc;
-                selectEditarStat.value = task.stat;
+    // ------------------------------------------------
+    // LÓGICA DE INTERFACE
+    // ------------------------------------------------
 
-                modalEditar.classList.remove('hidden');
-
-            } catch (error) {
-                console.error('Erro ao buscar dados da tarefa para edição:', error);
-                alert('Não foi possível carregar os dados da tarefa.');
-            }
+    function getStatusBadge(status) {
+        // ... (o código da função getStatusBadge permanece o mesmo)
+        const statusLower = status.toLowerCase();
+        if (statusLower === 'feito') {
+            return `<span class="bg-green-100 text-green-800 text-xs font-medium px-2.5 py-0.5 rounded-full">Feito</span>`;
         }
-
-        function fecharModalEdicao() {
-            modalEditar.classList.add('hidden');
+        if (statusLower === 'em andamento') {
+            return `<span class="bg-yellow-100 text-yellow-800 text-xs font-medium px-2.5 py-0.5 rounded-full">Em Andamento</span>`;
         }
+        return `<span class="bg-gray-100 text-gray-800 text-xs font-medium px-2.5 py-0.5 rounded-full">Pendente</span>`;
+    }
 
-        formTarefa.addEventListener('submit', async (event) => {
-            event.preventDefault();
-            const novaTarefa = {
-                titu: inputTitu.value,
-                desc: inputDesc.value
-            };
-            try {
-                const response = await fetch(API_URL, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(novaTarefa),
-                });
-                if (response.ok) {
-                    formTarefa.reset();
-                    buscarTarefas();
-                } else {
-                    alert('Erro ao criar a tarefa.');
-                }
-            } catch (error) {
-                console.error('Erro ao criar tarefa:', error);
-                alert('Erro de conexão ao criar a tarefa.');
-            }
-        });
-
-        listaTarefas.addEventListener('click', async (event) => {
-            const target = event.target;
-            const taskId = target.getAttribute('data-id');
-
-            if (target.classList.contains('btn-editar')) {
-                abrirModalEdicao(taskId);
-            }
-
-            if (target.classList.contains('btn-excluir')) {
-                if (confirm('Tem certeza que deseja excluir esta tarefa?')) {
-                    try {
-                        const response = await fetch(`${API_URL}/${taskId}`, { method: 'DELETE' });
-                        if (response.ok) {
-                            buscarTarefas();
-                        } else {
-                            alert('Erro ao excluir a tarefa.');
-                        }
-                    } catch (error) {
-                        console.error('Erro ao excluir tarefa:', error);
-                        alert('Erro de conexão ao excluir a tarefa.');
-                    }
-                }
-            }
-        });
-
-        formEditarTarefa.addEventListener('submit', async (event) => {
-            event.preventDefault();
-            const taskId = inputEditarId.value;
-            const tarefaAtualizada = {
-                titu: inputEditarTitu.value,
-                desc: inputEditarDesc.value,
-                stat: selectEditarStat.value
-            };
-
-            try {
-                const response = await fetch(`${API_URL}/${taskId}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(tarefaAtualizada)
-                });
-
-                if (response.ok) {
-                    fecharModalEdicao();
-                    buscarTarefas();
-                } else {
-                    alert('Erro ao atualizar a tarefa.');
-                }
-            } catch (error) {
-                console.error('Erro ao atualizar tarefa:', error);
-                alert('Erro de conexão ao atualizar a tarefa.');
-            }
-        });
+    async function buscarTarefas() {
+        // Verifica se há token antes de tentar buscar
+        if (!getToken()) {
+            loadingElement.style.display = 'none';
+            return; 
+        }
         
-        btnCancelarEdicao.addEventListener('click', fecharModalEdicao);
+        loadingElement.style.display = 'block';
+        listaTarefas.innerHTML = ''; 
 
-        document.addEventListener('DOMContentLoaded', buscarTarefas);
-    </script>
+        try {
+            // Usa a função protegida
+            const response = await protectedFetch(API_BASE_URL);
+            
+            if (!response.ok) {
+                // Se a proteção falhou (401/403) a função protectedFetch já tratou o redirecionamento.
+                if (response.status !== 401 && response.status !== 403) {
+                     throw new Error('Erro ao carregar tarefas.');
+                }
+                return; // Sai se a autenticação falhou e o redirecionamento já ocorreu
+            }
+
+            const tasks = await response.json();
+            loadingElement.style.display = 'none';
+
+            if (tasks.length === 0) {
+                listaTarefas.innerHTML = '<p class="text-center text-gray-500">Nenhuma tarefa encontrada.</p>';
+                return;
+            }
+
+            tasks.forEach(task => {
+                const taskElement = document.createElement('div');
+                taskElement.className = 'flex items-center justify-between bg-white p-4 rounded-md border shadow-sm';
+                taskElement.innerHTML = `
+                    <div class="flex-1">
+                        <div class="flex items-center gap-3">
+                            <h3 class="text-lg font-bold text-gray-800">${task.titu}</h3>
+                            ${getStatusBadge(task.stat)}
+                        </div>
+                        <p class="text-gray-600 text-sm mt-1">${task.desc}</p>
+                        <p class="text-gray-400 text-xs mt-2">Última atualização: ${new Date(task.data_update).toLocaleDateString('pt-BR')}</p>
+                    </div>
+                    <div class="flex gap-3">
+                        <button class="btn-editar text-blue-500 hover:text-blue-700 font-semibold" data-id="${task.id}">
+                            Editar
+                        </button>
+                        <button class="btn-excluir text-red-500 hover:text-red-700 font-semibold" data-id="${task.id}">
+                            Excluir
+                        </button>
+                    </div>
+                `;
+                listaTarefas.appendChild(taskElement);
+            });
+
+        } catch (error) {
+            loadingElement.style.display = 'none';
+            // Se o erro não for uma falha de autenticação (já tratada), exibe mensagem de erro de rede
+            listaTarefas.innerHTML = '<p class="text-center text-red-500">Erro de rede ou ao carregar as tarefas.</p>';
+            console.error('Erro ao buscar tarefas:', error);
+        }
+    }
+
+    async function abrirModalEdicao(taskId) {
+        try {
+            // Usa a função protegida
+            const response = await protectedFetch(`${API_BASE_URL}/${taskId}`);
+            
+            if (!response.ok) {
+                 alert('Não foi possível carregar os dados da tarefa.');
+                 return;
+            }
+
+            const task = await response.json();
+            
+            inputEditarId.value = task.id;
+            inputEditarTitu.value = task.titu;
+            inputEditarDesc.value = task.desc;
+            selectEditarStat.value = task.stat;
+
+            modalEditar.classList.remove('hidden');
+
+        } catch (error) {
+            console.error('Erro ao buscar dados da tarefa para edição:', error);
+            alert('Não foi possível carregar os dados da tarefa.');
+        }
+    }
+
+    function fecharModalEdicao() {
+        modalEditar.classList.add('hidden');
+    }
+
+    formTarefa.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const novaTarefa = {
+            titu: inputTitu.value,
+            desc: inputDesc.value
+        };
+        try {
+            // Usa a função protegida
+            const response = await protectedFetch(API_BASE_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(novaTarefa),
+            });
+            if (response.ok) {
+                formTarefa.reset();
+                buscarTarefas();
+            } else if (response.status !== 401 && response.status !== 403) {
+                alert('Erro ao criar a tarefa.');
+            }
+        } catch (error) {
+            console.error('Erro ao criar tarefa:', error);
+            alert('Erro de conexão ao criar a tarefa.');
+        }
+    });
+
+    listaTarefas.addEventListener('click', async (event) => {
+        const target = event.target;
+        const taskId = target.getAttribute('data-id');
+
+        if (target.classList.contains('btn-editar')) {
+            abrirModalEdicao(taskId);
+        }
+
+        if (target.classList.contains('btn-excluir')) {
+            if (confirm('Tem certeza que deseja excluir esta tarefa?')) {
+                try {
+                    // Usa a função protegida
+                    const response = await protectedFetch(`${API_BASE_URL}/${taskId}`, { method: 'DELETE' });
+                    if (response.ok || response.status === 204) {
+                        buscarTarefas();
+                    } else if (response.status !== 401 && response.status !== 403) {
+                        alert('Erro ao excluir a tarefa.');
+                    }
+                } catch (error) {
+                    console.error('Erro ao excluir tarefa:', error);
+                    alert('Erro de conexão ao excluir a tarefa.');
+                }
+            }
+        }
+    });
+
+    formEditarTarefa.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const taskId = inputEditarId.value;
+        const tarefaAtualizada = {
+            titu: inputEditarTitu.value,
+            desc: inputEditarDesc.value,
+            stat: selectEditarStat.value
+        };
+
+        try {
+            // Usa a função protegida
+            const response = await protectedFetch(`${API_BASE_URL}/${taskId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(tarefaAtualizada)
+            });
+
+            if (response.ok) {
+                fecharModalEdicao();
+                buscarTarefas();
+            } else if (response.status !== 401 && response.status !== 403) {
+                alert('Erro ao atualizar a tarefa.');
+            }
+        } catch (error) {
+            console.error('Erro ao atualizar tarefa:', error);
+            alert('Erro de conexão ao atualizar a tarefa.');
+        }
+    });
+    
+    btnCancelarEdicao.addEventListener('click', fecharModalEdicao);
+
+    // Adiciona uma função de logout (opcional, mas recomendado)
+    function addLogoutButton() {
+        const header = document.querySelector('header');
+        if (header) {
+            const logoutBtn = document.createElement('button');
+            logoutBtn.textContent = 'Sair';
+            logoutBtn.className = 'absolute top-8 right-8 bg-red-500 text-white font-bold py-1 px-3 rounded-md hover:bg-red-600 transition-colors';
+            logoutBtn.onclick = () => {
+                localStorage.removeItem('authToken');
+                window.location.href = API_LOGIN_PAGE;
+            };
+            header.appendChild(logoutBtn);
+        }
+    }
+    
+    document.addEventListener('DOMContentLoaded', () => {
+        // Inicia a verificação de token e busca de tarefas
+        if (getToken()) {
+            addLogoutButton();
+            buscarTarefas();
+        }
+        // Se getToken() retornar null, o redirecionamento já ocorreu.
+    });
+</script>
 </body>
 </html>
 
